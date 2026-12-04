@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 import pdfplumber
 from PIL import Image
-from pypdf import PdfReader, PdfWriter
+from pypdf import PdfReader, PdfWriter, Transformation
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
@@ -130,8 +130,8 @@ def _fit(img_w, img_h, area: Box, scale: float):
 
 
 def process(pdf_bytes: bytes, opts: Options) -> tuple[bytes, list[PageReport]]:
-    reader = PdfReader(io.BytesIO(pdf_bytes))
-    writer = PdfWriter()
+    # Les pages doivent appartenir au writer (obligatoire avec pypdf >= 7)
+    writer = PdfWriter(clone_from=io.BytesIO(pdf_bytes))
     reports: list[PageReport] = []
 
     stamp_img = Image.open(io.BytesIO(opts.stamp_image)).convert("RGBA") if opts.stamp_image else None
@@ -139,7 +139,7 @@ def process(pdf_bytes: bytes, opts: Options) -> tuple[bytes, list[PageReport]]:
     last_par_box: Box | None = None
 
     with pdfplumber.open(io.BytesIO(pdf_bytes)) as plumb:
-        for idx, (ppage, wpage) in enumerate(zip(plumb.pages, reader.pages)):
+        for idx, (ppage, wpage) in enumerate(zip(plumb.pages, writer.pages)):
             num = idx + 1
             rep = PageReport(num)
             mb = wpage.mediabox
@@ -198,10 +198,9 @@ def process(pdf_bytes: bytes, opts: Options) -> tuple[bytes, list[PageReport]]:
             if drew:
                 overlay = PdfReader(io.BytesIO(buf.getvalue())).pages[0]
                 if ox or oy:
-                    from pypdf import Transformation
-                    overlay.add_transformation(Transformation().translate(ox, oy))
-                wpage.merge_page(overlay)
-            writer.add_page(wpage)
+                    wpage.merge_transformed_page(overlay, Transformation().translate(ox, oy))
+                else:
+                    wpage.merge_page(overlay)
             reports.append(rep)
 
     out = io.BytesIO()
